@@ -9,6 +9,7 @@ namespace DepScope.Desktop.Settings
     public sealed class UserSettings
     {
         public List<string> RecentRoots { get; set; } = new();
+        public Dictionary<string, List<string>> ExcludedProjects { get; set; } = new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
         public bool StartWithSystem { get; set; } = false;
         public bool UseSystemTray { get; set; } = false;
         public bool DarkMode { get; set; } = true;

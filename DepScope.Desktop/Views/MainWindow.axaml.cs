@@ -5,6 +5,7 @@ using Avalonia.Controls.Notifications;
 using Avalonia.Controls.Platform;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
@@ -230,7 +231,48 @@ public partial class MainWindow : Window
 
     private async void OnRemoveProjectClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
+        var selected = _vm.SelectedTreeItem;
+        if (selected is ProjectGroup root)
+        {
+            var dialog = new Window { Title = "Remove root", SizeToContent = SizeToContent.WidthAndHeight,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner };
+            var cancel = new Button { Content = "Cancel" };
+            var remove = new Button { Content = "Remove root" };
+            cancel.Click += (_, _) => dialog.Close(false);
+            remove.Click += (_, _) => dialog.Close(true);
+            dialog.Content = new StackPanel { Margin = new Thickness(16), Spacing = 8, Children =
+            {
+                new TextBlock { Text = $"Stop tracking {root.Name} and its {root.Projects.Count} subproject(s)?" },
+                cancel, remove
+            }};
+            if (!await dialog.ShowDialog<bool>(this) || !ReferenceEquals(selected, _vm.SelectedTreeItem)) return;
+        }
         await _vm.RemoveSelectedProjectAsync();
+    }
+
+    private async void OnRestoreSubprojectsClick(object? sender, RoutedEventArgs e)
+    {
+        try { await _vm.RestoreSubprojectsAsync(); }
+        catch (Exception ex) { _vm.StatusMessage = $"Rescan failed: {ex.Message}"; }
+    }
+
+    private async void OnCopyRecap(object? sender, RoutedEventArgs e)
+    {
+        try
+        {
+            if (Clipboard is null) { _vm.StatusMessage = "Clipboard unavailable."; return; }
+            if (_vm.SelectedPackage is not { } package) return;
+            await Clipboard.SetTextAsync($"{package.PackageName} — {package.VulnerabilityStatus}{Environment.NewLine}{_vm.SelectedVulnerabilityAdvisories}");
+            _vm.StatusMessage = "Copied vulnerability recap.";
+        }
+        catch (Exception) { _vm.StatusMessage = "Unable to copy vulnerability recap."; }
+    }
+
+    private void OnOpenAdvisory(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { DataContext: PackageAdvisoryDetail { CanOpenUrl: true } detail }) return;
+        try { Process.Start(new ProcessStartInfo(detail.Url) { UseShellExecute = true }); }
+        catch (Exception) { _vm.StatusMessage = "Unable to open advisory in the browser."; }
     }
 
     private void OnSuppressPackageUpdateClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)

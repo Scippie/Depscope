@@ -61,7 +61,7 @@ public sealed class PackageDetail
             Ecosystem = package.Ecosystem,
             DeclaredVersion = Display(package.DeclaredVersion),
             InstalledVersion = Display(package.InstalledVersion),
-            LatestVersion = Display(package.LatestVersion),
+            LatestVersion = package.LatestCommitSha is { } sha ? $"{package.LatestVersion} @ {sha}" : Display(package.LatestVersion),
             UpdateType = package.UpdateType,
             VulnerabilityStatus = package.VulnerabilityStatus,
             RelatedSecurityPackageCount = package.RelatedSecurityPackages.Count,
@@ -127,6 +127,9 @@ public sealed class PackageAdvisoryDetail
     public string Aliases { get; init; } = "-";
     public string Summary { get; init; } = "-";
     public string Url { get; init; } = "-";
+    public bool CanOpenUrl => Uri.TryCreate(Url, UriKind.Absolute, out var uri) &&
+        uri.Scheme == Uri.UriSchemeHttps && uri.Host == "osv.dev" && uri.IsDefaultPort && uri.UserInfo.Length == 0 &&
+        uri.AbsolutePath.StartsWith("/vulnerability/", StringComparison.Ordinal);
     public bool IsSuppressed { get; init; }
     public string Status => IsSuppressed ? "Accepted" : "Active";
 

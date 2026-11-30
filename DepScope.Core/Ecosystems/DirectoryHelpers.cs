@@ -34,9 +34,10 @@ internal static class DirectoryHelpers
 
     public static IDisposable UseFileIndex(string rootPath)
     {
+        rootPath = Path.GetFullPath(rootPath);
         var previous = CurrentFileIndex.Value;
         CurrentFileIndex.Value = new FileIndexScope(
-            Path.GetFullPath(rootPath),
+            rootPath,
             EnumerateAllFilesSafe(rootPath).ToArray(),
             previous);
 
@@ -47,12 +48,13 @@ internal static class DirectoryHelpers
         string rootPath,
         string searchPattern)
     {
+        rootPath = Path.GetFullPath(rootPath);
         var currentIndex = CurrentFileIndex.Value;
         if (currentIndex is not null &&
-            PathsEqualOrNested(Path.GetFullPath(rootPath), currentIndex.RootPath))
+            PathsEqualOrNested(rootPath, currentIndex.RootPath))
         {
             return currentIndex.Files.Where(file =>
-                PathsEqualOrNested(Path.GetFullPath(file), currentIndex.RootPath) &&
+                PathsEqualOrNested(file, rootPath) &&
                 FileSystemName.MatchesSimpleExpression(
                     searchPattern,
                     Path.GetFileName(file),
@@ -76,7 +78,8 @@ internal static class DirectoryHelpers
 
         try
         {
-            files = Directory.EnumerateFiles(currentDir, searchPattern, SearchOption.TopDirectoryOnly);
+            var options = new EnumerationOptions { AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = true };
+            files = Directory.GetFiles(currentDir, searchPattern, options);
         }
         catch
         {
@@ -90,7 +93,8 @@ internal static class DirectoryHelpers
 
         try
         {
-            subdirs = Directory.EnumerateDirectories(currentDir);
+            var options = new EnumerationOptions { AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = true };
+            subdirs = Directory.GetDirectories(currentDir, "*", options);
         }
         catch
         {
@@ -115,12 +119,13 @@ internal static class DirectoryHelpers
     private static bool PathsEqualOrNested(string path, string rootPath)
     {
         var normalizedRoot = rootPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-        if (path.Equals(normalizedRoot, StringComparison.OrdinalIgnoreCase))
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        if (path.Equals(normalizedRoot, comparison))
             return true;
 
         return path.StartsWith(
             normalizedRoot + Path.DirectorySeparatorChar,
-            StringComparison.OrdinalIgnoreCase);
+            comparison);
     }
 
     private sealed class FileIndexScope : IDisposable

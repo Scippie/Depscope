@@ -9,7 +9,7 @@ DepScope is local-first: project files are read from your machine, source code i
 
 This project started as a personal tool to help me keep my own projects up to date and easier to review. I developed it for my own workflow, with OpenAI assistance used for parts of the implementation, review, and documentation process. I am publishing it because it may also help other developers monitor dependencies, spot outdated packages, and keep projects safer.
 
-![Version](https://img.shields.io/badge/version-1.0.3-blue)
+![Version](https://img.shields.io/badge/version-1.0.4-blue)
 ![.NET](https://img.shields.io/badge/.NET-10.0-5C2D91?logo=dotnet)
 ![Platform](https://img.shields.io/badge/platform-Windows-blue)
 ![Platform](https://img.shields.io/badge/Linux-FCC624?style=flat&logo=linux&logoColor=black)
@@ -30,7 +30,7 @@ This project started as a personal tool to help me keep my own projects up to da
 - **Multi-root scanning**
   - Add multiple folders, repositories, solutions, or monorepos.
   - Each scanned root appears as a project group.
-  - Removing one project no longer removes the whole saved root unless that group becomes empty.
+  - Select a group to remove its root, or a child to stop tracking that subproject. Child exclusions survive rescans and restarts.
 
 - **Supported ecosystems**
   - **.NET**: `*.csproj` using NuGet package references.
@@ -115,7 +115,7 @@ On macOS you may also need to allow the app in System Settings because release a
 5. Use the filter dropdown to focus on outdated packages.
 6. Use **Rescan** to immediately refresh saved roots without waiting for the automatic background rescan.
 7. Use **Export HTML** to save the current scan results as a local report.
-8. Use **Remove** to stop tracking a selected project. If it is the last project in a root group, that root is removed from saved roots.
+8. Select a child and click **Remove subproject**, or select its group and click **Remove root**. To show excluded children again, select their group and click **Restore subprojects**. These controls only change tracking settings.
 
 Typical workflows:
 
@@ -124,7 +124,7 @@ Typical workflows:
 - Use **Offline/private mode** when you want local manifest parsing without contacting registries, GitHub, or OSV.
 - Configure registry/source URLs when your projects depend on private or mirrored package sources.
 - Use GitHub Actions scanning to inspect workflow action refs and see whether newer tags or releases are available.
-- Select a package to inspect declared/installed/latest versions, related security packages, advisory IDs, affected package versions, dependency paths, aliases, summaries, and OSV links.
+- Select a vulnerable package and click **Copy recap** to copy its advisory IDs, severities, affected versions, dependency paths, summaries and OSV links. Click an advisory URL to open it. **Check incomplete** means at least one OSV query failed.
 - Use the update-first advisor to prioritize critical/high vulnerabilities, then other vulnerable packages, normal updates, and unresolved checks.
 - Accept selected package update or advisory alerts when you intentionally defer or accept that risk for a project; accepted items remain visible and can be restored.
 - Export an HTML report when you need to share or archive the current dependency and vulnerability status.
@@ -168,7 +168,8 @@ Temporary downloaded update files are staged under the user-local `DepScope/Upda
 - Source overrides affect latest-version lookups for NuGet, npm, Go, Python, PHP/Packagist, Java/Maven, Rust/crates.io, and GitHub Actions.
 - GitHub Actions workflow scanning detects external `uses:` references and checks GitHub repository tags through the configured GitHub API when latest-version lookups are enabled. Latest tag results are cached in memory for 12 hours per repository and GitHub API source to reduce repeated GitHub calls during rescans.
 - GitHub Actions major-floating tags such as `v4` are treated as current until a newer major tag is available.
-- GitHub Actions ref pinning status is shown in the package grid's `Installed` column as `Tag/branch ref`, `Short SHA ref`, `SHA pinned`, or `Dynamic ref`.
+- For full SHA pins, the Installed column shows the matching release tag when available. The detail panel includes the latest tag and its commit SHA. Lookup uses up to ten pages of repository tags. Untagged commits, incomplete lookups and ambiguous versions show an unknown update type.
+- To scan an Azure Function, Vue portal and workflows together, select their common repository root. DepScope reads inline NuGet versions and simple declarations from the nearest `Directory.Packages.props` within that root. Unresolved versionless references are displayed as `(managed)`. A restored `obj/project.assets.json` can supply installed versions.
 - GitHub Actions are not queried through OSV package vulnerability checks and show `N/A` in the vulnerability column.
 - Source override URLs are stored in plain per-user settings; do not include credentials or tokens in those URLs.
 - Private package names and versions may be sent to public registries or OSV.dev when latest-version or vulnerability checks are enabled.

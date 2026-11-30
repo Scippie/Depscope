@@ -28,6 +28,8 @@ public sealed class DotNetEcosystemHandler : IEcosystemHandler
     {
         var projects = new List<ProjectInfo>();
 
+        var centralByDirectory = new Dictionary<string, Dictionary<string, string>>(
+            OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
         foreach (var csprojPath in DirectoryHelpers.EnumerateFilesSafe(rootPath, "*.csproj"))
         {
             ct.ThrowIfCancellationRequested();
@@ -49,6 +51,10 @@ public sealed class DotNetEcosystemHandler : IEcosystemHandler
                 var doc = XDocument.Load(csprojPath);
                 var ns = doc.Root?.Name.Namespace ?? XNamespace.None;
 
+                if (!centralByDirectory.TryGetValue(projectDir, out var central))
+                    centralByDirectory[projectDir] = central = ReadCentralVersions(projectDir, rootPath);
+                var allowsCentral = !doc.Descendants(ns + "ManagePackageVersionsCentrally")
+                    .Any(x => !string.Equals(x.Value.Trim(), "true", StringComparison.OrdinalIgnoreCase));
                 var packageRefs = doc
                     .Descendants(ns + "PackageReference")
                     .Select<XElement, PackageRef?>(x =>
@@ -57,22 +63,15 @@ public sealed class DotNetEcosystemHandler : IEcosystemHandler
                         if (string.IsNullOrWhiteSpace(id))
                             return null;
 
-                        string? version = (string?)x.Attribute("Version");
-
-                        if (string.IsNullOrWhiteSpace(version))
-                        {
-                            var versionElement = x.Element(ns + "Version");
-                            version = versionElement?.Value;
-                        }
-
-                        if (string.IsNullOrWhiteSpace(version))
-                            return null;
+                        var version = (string?)x.Attribute("VersionOverride") ?? x.Element(ns + "VersionOverride")?.Value
+                            ?? (string?)x.Attribute("Version") ?? x.Element(ns + "Version")?.Value
+                            ?? (allowsCentral ? central.GetValueOrDefault(id) : null);
 
                         return new PackageRef
                         {
                             Ecosystem = Ecosystem.DotNet,
                             PackageName = id,
-                            DeclaredVersion = version
+                            DeclaredVersion = string.IsNullOrWhiteSpace(version) ? "(managed)" : version
                         };
                     })
                     .OfType<PackageRef>()
@@ -98,6 +97,44 @@ public sealed class DotNetEcosystemHandler : IEcosystemHandler
         }
 
         return Task.FromResult<IReadOnlyList<ProjectInfo>>(projects);
+    }
+
+    private static Dictionary<string, string> ReadCentralVersions(string directory, string root)
+    {
+        var versions = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        for (var dir = new DirectoryInfo(directory); dir is not null; dir = dir.Parent)
+        {
+            var path = Path.Combine(dir.FullName, "Directory.Packages.props");
+            if (File.Exists(path))
+            {
+                try
+                {
+                    var document = XDocument.Load(path);
+                    if (document.Descendants().Any(x => x.Name.LocalName == "ManagePackageVersionsCentrally" &&
+                        !string.Equals(x.Value.Trim(), "true", StringComparison.OrdinalIgnoreCase))) break;
+                    foreach (var group in document.Root?.Elements() ?? Enumerable.Empty<XElement>())
+                    {
+                        if (group.Name.LocalName != "ItemGroup") continue;
+                        foreach (var item in group.Elements().Where(e => e.Name.LocalName == "PackageVersion"))
+                        {
+                            var id = (string?)item.Attribute("Include") ?? (string?)item.Attribute("Update");
+                            if (id is null) continue;
+                            var version = (string?)item.Attribute("Version") ?? item.Element(item.Name.Namespace + "Version")?.Value;
+                            if (group.Attribute("Condition") != null || item.Attribute("Condition") != null ||
+                                item.Elements().Any(e => e.Name.LocalName == "Version" && e.Attribute("Condition") != null) ||
+                                string.IsNullOrWhiteSpace(version) || version.Contains('$'))
+                                versions[id] = string.Empty;
+                            else if (!versions.TryAdd(id, version) && versions[id] != version)
+                                versions[id] = string.Empty;
+                        }
+                    }
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Xml.XmlException) { }
+                break;
+            }
+            if (Path.GetRelativePath(root, dir.FullName) == ".") break;
+        }
+        return versions;
     }
 
     public async Task EnrichWithLatestVersionsAsync(
@@ -145,13 +182,15 @@ public sealed class DotNetEcosystemHandler : IEcosystemHandler
 
             pkg.LatestVersion = latest;
 
-            if (string.IsNullOrWhiteSpace(pkg.DeclaredVersion))
+            var baseline = pkg.DeclaredVersion == "(managed)" || pkg.DeclaredVersion.Contains("$(", StringComparison.Ordinal)
+                ? pkg.InstalledVersion : pkg.DeclaredVersion;
+            if (string.IsNullOrWhiteSpace(baseline))
             {
                 pkg.UpdateType = VersionUpdateType.Unknown;
                 continue;
             }
 
-            var declaredNorm = NormalizeNuGetVersion(pkg.DeclaredVersion);
+            var declaredNorm = NormalizeNuGetVersion(baseline);
             var latestNorm = NormalizeNuGetVersion(latest);
 
             if (!Version.TryParse(declaredNorm, out var declV) ||
@@ -164,7 +203,7 @@ public sealed class DotNetEcosystemHandler : IEcosystemHandler
             if (latestV <= declV)
             {
                 pkg.UpdateType = VersionUpdateType.None;
-                pkg.LatestVersion = pkg.DeclaredVersion;
+                pkg.LatestVersion = baseline;
                 continue;
             }
 

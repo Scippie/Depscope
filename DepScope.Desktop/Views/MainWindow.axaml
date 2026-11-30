@@ -282,7 +282,8 @@ x:CompileBindings="True">
 								   VerticalAlignment="Center"
 								   DockPanel.Dock="Left" />
 
-						<Button Content="Remove"
+                        <Button Content="Restore subprojects" Click="OnRestoreSubprojectsClick" IsVisible="{Binding CanRestoreSubprojects}" DockPanel.Dock="Right" />
+                        <Button Content="{Binding RemoveLabel}" IsEnabled="{Binding CanRemoveSelection}"
 								Click="OnRemoveProjectClick"
 								HorizontalAlignment="Right"
 								VerticalAlignment="Center"
@@ -557,6 +558,9 @@ x:CompileBindings="True">
 						</Grid>
 					</Border>
 
+                    <TextBlock Grid.Row="3" ZIndex="1" IsVisible="{Binding ShowEmptyDotNetProject}"
+                               HorizontalAlignment="Center" VerticalAlignment="Center"
+                               Text="No PackageReference entries found in this project file." />
 					<!-- DataGrid with auto columns for now -->
 					<controls:DataGrid
 					x:CompileBindings="False"
@@ -663,6 +667,7 @@ x:CompileBindings="True">
 											Click="OnClearPackageUpdateSuppressionClick"
 											IsEnabled="{Binding CanClearUpdateSuppression}"
 											FontSize="12" />
+                                    <Button Content="Copy recap" Click="OnCopyRecap" IsVisible="{Binding HasAdvisories}" FontSize="12" />
 									<Button Content="Accept advisories"
 											Click="OnSuppressPackageAdvisoriesClick"
 											IsEnabled="{Binding CanSuppressAdvisories}"
@@ -772,11 +777,9 @@ x:CompileBindings="True">
 												</WrapPanel>
 												<StackPanel Grid.Row="2"
 															Spacing="2">
-													<TextBlock Text="{Binding Summary}"
+													<SelectableTextBlock Text="{Binding Summary}"
 															   TextWrapping="Wrap" />
-													<TextBlock Text="{Binding Url}"
-															   Foreground="#93C5FD"
-															   TextWrapping="Wrap" />
+                                                    <Button Content="{Binding Url}" Click="OnOpenAdvisory" IsVisible="{Binding CanOpenUrl}" />
 												</StackPanel>
 											</Grid>
 										</Border>

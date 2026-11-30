@@ -59,6 +59,34 @@ public sealed class MainWindowViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task RemovalUsesCurrentTreeNodeAndRestoresExclusionsAfterRestart()
+    {
+        var handler = new FakeHandler(new ProjectInfo { Name = "Api", Path = Path.Combine(_rootPath, "Api.csproj") });
+        var vm = CreateViewModel(handler);
+        vm.OfflineMode = true;
+        await vm.ScanFolderAsync(_rootPath, append: true, TestContext.Current.CancellationToken);
+        vm.SelectedTreeItem = Assert.Single(vm.Projects);
+        await vm.RemoveSelectedProjectAsync();
+        vm = CreateViewModel(handler);
+        await vm.RescanSavedRootsAsync(TestContext.Current.CancellationToken);
+        Assert.Empty(vm.Projects);
+        vm.SelectedTreeItem = Assert.Single(vm.ProjectGroups);
+        Assert.True(vm.CanRestoreSubprojects);
+        await vm.RestoreSubprojectsAsync();
+        Assert.Single(vm.Projects);
+
+        var second = Directory.CreateDirectory(Path.Combine(_rootPath, "second")).FullName;
+        await vm.ScanFolderAsync(second, append: true, TestContext.Current.CancellationToken);
+        vm.SelectedTreeItem = vm.ProjectGroups[0].Projects[0];
+        vm.SelectedTreeItem = vm.ProjectGroups.Single(g => g.RootPath == second);
+        Assert.Null(vm.SelectedProject);
+        Assert.Equal("Remove root", vm.RemoveLabel);
+        await vm.RemoveSelectedProjectAsync();
+        Assert.Equal(_rootPath, Assert.Single(vm.ProjectGroups).RootPath);
+        Assert.Single(vm.Projects);
+    }
+
+    [Fact]
     public void RiskSummary_CountsProjectsPackagesAndSeverityByPriority()
     {
         var projects = new[]

@@ -9,6 +9,36 @@ public sealed class CoreParserFixtureTests : IDisposable
     private readonly string _rootPath = CreateTempDirectory();
 
     [Fact]
+    public async Task MixedRoot_ShowsFunctionWorkflowAndPortalWithoutRestore()
+    {
+        var function = Directory.CreateDirectory(Path.Combine(_rootPath, "src", "Functions")).FullName;
+        var flows = Directory.CreateDirectory(Path.Combine(_rootPath, ".github", "workflows")).FullName;
+        var portal = Directory.CreateDirectory(Path.Combine(_rootPath, "portal")).FullName;
+        File.WriteAllText(Path.Combine(_rootPath, "Directory.Packages.props"), """<Project><ItemGroup><PackageVersion Include="Worker" Version="1.0.0"/></ItemGroup></Project>""");
+        File.WriteAllText(Path.Combine(_rootPath, "src", "Directory.Packages.props"), """<Project><ItemGroup><PackageVersion Include="Worker" Version="2.0.0"/></ItemGroup></Project>""");
+        File.WriteAllText(Path.Combine(function, "Api.csproj"), """<Project><ItemGroup><PackageReference Include="Worker"/><PackageReference Include="Missing"/><PackageReference Include="Extension" VersionOverride="3.0.0"/></ItemGroup></Project>""");
+        File.WriteAllText(Path.Combine(portal, "package.json"), """{"name":"portal","dependencies":{"vue":"3.5.0"}}""");
+        var sha = new string('a', 40);
+        File.WriteAllText(Path.Combine(flows, "ci.yml"), $"jobs:\n  build:\n    steps:\n      - uses: actions/checkout@{sha} # v1.0.0");
+        var service = new DepScope.Core.InspectionService([new DotNetEcosystemHandler(), new NpmEcosystemHandler(), new GitHubActionsEcosystemHandler()]);
+        var vm = new DepScope.Desktop.ViewModels.MainWindowViewModel(
+            Path.Combine(_rootPath, "settings.json"), service, _ => { }) { OfflineMode = true };
+        await vm.ScanFolderAsync(_rootPath, ct: TestContext.Current.CancellationToken);
+        var projects = Assert.Single(vm.ProjectGroups).Projects;
+        Assert.Equal(3, projects.Count);
+        vm.SelectedTreeItem = Assert.Single(projects, p => p.Ecosystem == Ecosystem.DotNet);
+        var packages = vm.FilteredPackages.ToList();
+        Assert.Contains(packages, p => p.PackageName == "Worker" && p.DeclaredVersion == "2.0.0");
+        Assert.Contains(packages, p => p.PackageName == "Missing" && p.DeclaredVersion == "(managed)");
+        Assert.Contains(packages, p => p.PackageName == "Extension" && p.DeclaredVersion == "3.0.0");
+        Assert.Equal(sha, Assert.Single(Assert.Single(projects, p => p.Ecosystem == Ecosystem.GitHubActions).Packages).DeclaredVersion);
+        Assert.Equal("vue", Assert.Single(Assert.Single(projects, p => p.Ecosystem == Ecosystem.Npm).Packages).PackageName);
+        using var index = DirectoryHelpers.UseFileIndex(_rootPath);
+        Assert.Empty(DirectoryHelpers.EnumerateFilesSafe(portal, "*.csproj"));
+    }
+
+
+    [Fact]
     public async Task GoParser_SkipsMalformedSingleLineRequire()
     {
         var projectDir = Directory.CreateDirectory(Path.Combine(_rootPath, "go-app"));

@@ -254,37 +254,64 @@ public static class UpdateService
         var installDir = GetDefaultInstallFolder();
         Directory.CreateDirectory(Path.GetDirectoryName(installDir) ?? installDir);
 
-        var scriptPath = RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
-            ? CreateWindowsUpdaterScript(sourceDir, installDir, extractedUpdateFolder)
-            : CreateUnixUpdaterScript(sourceDir, installDir, extractedUpdateFolder);
+        var prepared = PrepareReplacement(sourceDir, installDir);
+        var script = GetUpdaterScriptPath(OperatingSystem.IsWindows() ? ".cmd" : ".sh");
+        WriteUpdaterScript(script);
+        using var process = Process.Start(CreateUpdateProcess(script, prepared, installDir, extractedUpdateFolder, Environment.ProcessId));
+        return process is not null;
+    }
 
-        var psi = RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
-            ? new ProcessStartInfo
-            {
-                FileName = "cmd.exe",
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                WindowStyle = ProcessWindowStyle.Hidden
-            }
-            : new ProcessStartInfo
-            {
-                FileName = "/bin/sh",
-                UseShellExecute = false,
-                CreateNoWindow = true
-            };
-
-        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+    internal static string PrepareReplacement(string sourceDir, string installDir)
+    {
+        var prepared = installDir + ".new-" + Guid.NewGuid().ToString("N");
+        try
         {
+            CopyDirectory(new DirectoryInfo(sourceDir), prepared);
+            var executable = new FileInfo(Path.Combine(prepared, GetAppExecutableFileName()));
+            if (!executable.Exists || executable.Length == 0) throw new InvalidDataException("Missing or empty update executable.");
+            if (!OperatingSystem.IsWindows())
+                File.SetUnixFileMode(executable.FullName, File.GetUnixFileMode(executable.FullName) | UnixFileMode.UserExecute);
+            return prepared;
+        }
+        catch
+        {
+            if (Directory.Exists(prepared)) Directory.Delete(prepared, recursive: true);
+            throw;
+        }
+    }
+
+    private static void CopyDirectory(DirectoryInfo source, string target)
+    {
+        if (source.Attributes.HasFlag(FileAttributes.ReparsePoint)) throw new InvalidDataException("Unexpected directory link in update.");
+        Directory.CreateDirectory(target);
+        foreach (var item in source.EnumerateFileSystemInfos())
+        {
+            var dest = Path.Combine(target, item.Name);
+            if (item.Attributes.HasFlag(FileAttributes.ReparsePoint)) throw new InvalidDataException("Unexpected link in update.");
+            if (item is DirectoryInfo directory) CopyDirectory(directory, dest);
+            else File.Copy(item.FullName, dest);
+        }
+    }
+
+    internal static ProcessStartInfo CreateUpdateProcess(string script, string prepared, string installDir, string stagingDir, int pid)
+    {
+        var psi = new ProcessStartInfo(OperatingSystem.IsWindows() ? "cmd.exe" : "/bin/sh")
+        {
+            UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Path.GetDirectoryName(script)!
+        };
+        if (OperatingSystem.IsWindows())
+        {
+            psi.ArgumentList.Add("/d");
+            psi.ArgumentList.Add("/v:off");
             psi.ArgumentList.Add("/c");
-            psi.ArgumentList.Add(scriptPath);
         }
-        else
-        {
-            psi.ArgumentList.Add(scriptPath);
-        }
-
-        Process.Start(psi);
-        return true;
+        psi.ArgumentList.Add(Path.GetFileName(script));
+        psi.Environment["PID"] = pid.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        psi.Environment["NEW"] = prepared;
+        psi.Environment["TARGET"] = installDir;
+        psi.Environment["STAGING"] = stagingDir;
+        psi.Environment["EXE"] = GetAppExecutableFileName();
+        return psi;
     }
 
     private static string? GetExtractedPayloadDirectory(string extractedUpdateFolder)
@@ -318,24 +345,11 @@ public static class UpdateService
             : AppExecutableName;
     }
 
-    private static string CreateWindowsUpdaterScript(
-        string sourceDir,
-        string installDir,
-        string stagingDir)
+    internal static void WriteUpdaterScript(string path)
     {
-        var scriptPath = GetUpdaterScriptPath(".cmd");
-        var exeName = GetAppExecutableFileName();
-        var pid = Environment.ProcessId;
-
-        var script = $"""
+        const string windows = """
 @echo off
-setlocal
-set "PID={pid}"
-set "SOURCE={sourceDir}"
-set "TARGET={installDir}"
-set "EXE={exeName}"
-set "STAGING={stagingDir}"
-
+setlocal DisableDelayedExpansion
 :wait
 tasklist /FI "PID eq %PID%" 2>NUL | find "%PID%" >NUL
 if not errorlevel 1 (
@@ -343,67 +357,56 @@ if not errorlevel 1 (
     goto wait
 )
 
-if exist "%TARGET%" rmdir /S /Q "%TARGET%"
-mkdir "%TARGET%"
-xcopy "%SOURCE%\*" "%TARGET%\" /E /I /Y /Q
-start "" "%TARGET%\%EXE%"
+set "BACKUP=%TARGET%.previous"
+mkdir "%TARGET%.lock" 2>NUL || exit /b 1
+if exist "%BACKUP%" goto failed
+if not exist "%NEW%\%EXE%" goto failed
+if exist "%TARGET%" (
+    move "%TARGET%" "%BACKUP%" >NUL || goto failed
+)
+move "%NEW%" "%TARGET%" >NUL || goto rollback
+start "" "%TARGET%\%EXE%" || goto launchfailed
+if exist "%BACKUP%" rmdir /S /Q "%BACKUP%"
+rmdir "%TARGET%.lock"
 rmdir /S /Q "%STAGING%"
-del "%~f0"
+del "%~f0" & exit /b 0
+:launchfailed
+move "%TARGET%" "%NEW%" >NUL || goto failed
+:rollback
+if exist "%BACKUP%" move "%BACKUP%" "%TARGET%" >NUL
+:failed
+rmdir "%TARGET%.lock"
+exit /b 1
 """;
-
-        File.WriteAllText(scriptPath, script);
-        return scriptPath;
-    }
-
-    private static string CreateUnixUpdaterScript(
-        string sourceDir,
-        string installDir,
-        string stagingDir)
-    {
-        var scriptPath = GetUpdaterScriptPath(".sh");
-        var exeName = GetAppExecutableFileName();
-        var pid = Environment.ProcessId;
-
-        var script = $"""
+        const string unix = """
 #!/bin/sh
-PID='{pid}'
-SOURCE='{EscapeSingleQuotedShellValue(sourceDir)}'
-TARGET='{EscapeSingleQuotedShellValue(installDir)}'
-EXE='{EscapeSingleQuotedShellValue(exeName)}'
-STAGING='{EscapeSingleQuotedShellValue(stagingDir)}'
-
 while kill -0 "$PID" 2>/dev/null; do
     sleep 1
 done
 
-rm -rf "$TARGET"
-mkdir -p "$TARGET"
-cp -R "$SOURCE"/. "$TARGET"/
-chmod +x "$TARGET/$EXE" 2>/dev/null || true
+BACKUP="$TARGET.previous"
+mkdir "$TARGET.lock" || exit 1
+trap 'rmdir "$TARGET.lock"' EXIT
+[ ! -e "$BACKUP" ] || exit 1
+[ -s "$NEW/$EXE" ] && [ -x "$NEW/$EXE" ] || exit 1
+if [ -e "$TARGET" ]; then mv "$TARGET" "$BACKUP" || exit 1; fi
+if ! mv "$NEW" "$TARGET"; then
+    if [ -d "$BACKUP" ]; then mv "$BACKUP" "$TARGET"; fi
+    exit 1
+fi
 nohup "$TARGET/$EXE" >/dev/null 2>&1 &
+child=$!
+sleep 1
+if ! kill -0 "$child" 2>/dev/null; then
+    mv "$TARGET" "$NEW" || exit 1
+    if [ -d "$BACKUP" ]; then mv "$BACKUP" "$TARGET"; fi
+    exit 1
+fi
+if [ -d "$BACKUP" ]; then rm -rf "$BACKUP"; fi
 rm -rf "$STAGING"
 rm -- "$0"
 """;
-
-        File.WriteAllText(scriptPath, script);
-
-        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
-        {
-            try
-            {
-                File.SetUnixFileMode(
-                    scriptPath,
-                    UnixFileMode.UserRead |
-                    UnixFileMode.UserWrite |
-                    UnixFileMode.UserExecute);
-            }
-            catch
-            {
-                // The script is still launched through /bin/sh, so executable mode is best-effort.
-            }
-        }
-
-        return scriptPath;
+        File.WriteAllText(path, OperatingSystem.IsWindows() ? windows.ReplaceLineEndings("\r\n") : unix.ReplaceLineEndings("\n"));
     }
 
     private static string GetUpdaterScriptPath(string extension)
@@ -413,10 +416,6 @@ rm -- "$0"
         return Path.Combine(dir, $"update-{Guid.NewGuid():N}{extension}");
     }
 
-    private static string EscapeSingleQuotedShellValue(string value)
-    {
-        return value.Replace("'", "'\"'\"'");
-    }
 
     private static void CleanupOldUpdateFolders(string keepFolder)
     {

@@ -48,6 +48,8 @@ namespace DepScope.Core.Models
         public string? LatestVersion { get; set; }
         public List<RelatedSecurityPackage> RelatedSecurityPackages { get; init; } = new();
         public VersionUpdateType UpdateType { get; set; } = VersionUpdateType.Unknown;
+        public bool VulnerabilityCheckIncomplete { get; set; }
+        public string? LatestCommitSha { get; set; }
         public int VulnerabilityCount { get; set; }
         public VulnerabilitySeverity VulnerabilitySeverity { get; set; } = VulnerabilitySeverity.NotChecked;
         public string? VulnerabilityIds { get; set; }
@@ -57,6 +59,9 @@ namespace DepScope.Core.Models
         {
             get
             {
+                if (VulnerabilityCheckIncomplete)
+                    return VulnerabilityCount == 0 ? "Check incomplete" : $"{VulnerabilitySeverity} ({VulnerabilityCount}), check incomplete";
+
                 if (VulnerabilitySeverity == VulnerabilitySeverity.NotChecked)
                     return "Not checked";
 

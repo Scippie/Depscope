@@ -34,7 +34,8 @@ public sealed class InspectionService
         CancellationToken ct = default,
         bool includeLatestVersions = true,
         RegistrySourceOptions? registrySourceOptions = null,
-        bool retryUnresolvedLatestVersions = false)
+        bool retryUnresolvedLatestVersions = false,
+        Func<ProjectInfo, bool>? includeProject = null)
     {
         var allProjects = new List<ProjectInfo>();
         var scannedProjectsByHandler = new List<(IEcosystemHandler Handler, IReadOnlyList<ProjectInfo> Projects)>();
@@ -48,6 +49,8 @@ public sealed class InspectionService
                 continue;
 
             var projects = await handler.ScanProjectsAsync(rootPath, ct);
+            if (includeProject is not null)
+                projects = projects.Where(includeProject).ToList();
             if (projects.Count == 0)
                 continue;
 

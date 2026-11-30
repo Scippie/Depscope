@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.0.4] - 2026-11-30
+
+- Show versionless NuGet references in mixed repositories and resolve simple centrally managed versions.
+- Remove a tracked root or individual subproject and restore excluded subprojects from the group.
+- Resolve SHA-pinned GitHub Actions to release tags and show the latest commit SHA.
+- Copy vulnerability recaps, open advisory links, and distinguish incomplete OSV checks.
+- Prepare desktop updates before replacing the installation and restore the previous directory on a failed switch.
+- Update direct NuGet dependencies, including the NuGet client libraries, Avalonia, PKCS, D-Bus and test tooling.
+
 ## [1.0.3] - 2026-23-10
 
 ### Added

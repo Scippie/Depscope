@@ -54,6 +54,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
             if (value != _isScanning)
             {
                 _isScanning = value;
+                OnPropertyChanged(nameof(CanRemoveSelection));
                 OnPropertyChanged();
             }
         }
@@ -130,9 +131,11 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
             if (!Equals(value, _selectedProject))
             {
                 _selectedProject = value;
+                if (value is not null || _selectedTreeItem is ProjectInfo) SelectedTreeItem = value;
                 SelectedPackage = null;
                 OnPropertyChanged();
                 OnPropertyChanged(nameof(SelectedPackages));
+                OnPropertyChanged(nameof(ShowEmptyDotNetProject));
                 OnPropertyChanged(nameof(FilteredPackages));
             }
         }
@@ -169,6 +172,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
     }
 
     public bool HasSelectedPackageDetail => SelectedPackageDetail is not null;
+    public bool ShowEmptyDotNetProject => SelectedProject is { Ecosystem: Ecosystem.DotNet, Packages.Count: 0 };
 
     public bool HasSelectedVulnerabilityAdvisories =>
         SelectedPackage?.VulnerabilityAdvisories.Count > 0 ||
@@ -214,15 +218,19 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
             {
                 _selectedTreeItem = value;
 
-                // Only care about ProjectInfo – ignore clicks on group headers
-                if (value is ProjectInfo proj)
-                {
-                    SelectedProject = proj; // this will raise FilteredPackages, etc.
-                }
+                SelectedProject = value as ProjectInfo;
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(RemoveLabel));
+                OnPropertyChanged(nameof(CanRemoveSelection));
+                OnPropertyChanged(nameof(CanRestoreSubprojects));
             }
         }
     }
 
+
+    public string RemoveLabel => SelectedTreeItem is ProjectGroup ? "Remove root" : "Remove subproject";
+    public bool CanRemoveSelection => !IsScanning && SelectedTreeItem is ProjectGroup or ProjectInfo;
+    public bool CanRestoreSubprojects => SelectedTreeItem is ProjectGroup g && _settings.ExcludedProjects.ContainsKey(g.RootPath);
 
     public IEnumerable<PackageRef> SelectedPackages =>
     SelectedProject?.Packages ?? Enumerable.Empty<PackageRef>();
@@ -240,7 +248,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
                     baseList,
 
                 PackageFilter.Outdated =>
-                    baseList.Where(p => p.UpdateType != VersionUpdateType.None && p.LatestVersion != null),
+                    baseList.Where(p => p.UpdateType is VersionUpdateType.Patch or VersionUpdateType.Minor or VersionUpdateType.Major),
 
                 PackageFilter.MajorOnly =>
                     baseList.Where(p => p.UpdateType == VersionUpdateType.Major),
@@ -336,7 +344,6 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         StatusMessage = manual ? "Rescanning saved roots..." : "Auto-rescanning saved roots...";
         try
         {
-            var selectedProjectPath = SelectedProject?.Path;
             var nextGroups = new List<ProjectGroup>();
 
             foreach (var root in _settings.RecentRoots.ToList())
@@ -350,6 +357,8 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
                     nextGroups.Add(group);
             }
 
+            var selectedProjectPath = SelectedProject?.Path;
+            var selectedRootPath = (SelectedTreeItem as ProjectGroup)?.RootPath;
             ProjectGroups.Clear();
             foreach (var group in nextGroups)
                 ProjectGroups.Add(group);
@@ -358,9 +367,10 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 
             if (Projects.Any())
             {
-                SelectedProject = Projects.FirstOrDefault(p =>
-                    string.Equals(p.Path, selectedProjectPath, StringComparison.OrdinalIgnoreCase)) ??
-                    Projects.First();
+                if (ProjectGroups.FirstOrDefault(g => g.RootPath == selectedRootPath) is { } selectedRoot)
+                    SelectedTreeItem = selectedRoot;
+                else
+                    SelectedProject = Projects.FirstOrDefault(p => p.Path == selectedProjectPath) ?? Projects.First();
                 StatusMessage = manual
                     ? $"Rescan complete. Loaded {ProjectGroups.Count} root(s), {Projects.Count} project(s)."
                     : $"Auto-rescan complete. Loaded {ProjectGroups.Count} root(s), {Projects.Count} project(s).";
@@ -470,6 +480,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
                 var json = File.ReadAllText(_settingsPath);
                 _settings = JsonSerializer.Deserialize<UserSettings>(json) ?? new UserSettings();
                 _settings.SuppressionRules ??= new List<SuppressionRule>();
+                _settings.ExcludedProjects = new(_settings.ExcludedProjects ?? new(), OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
             }
             else
             {
@@ -826,7 +837,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 
             if (Projects.Any())
             {
-                if (SelectedProject is null)
+                if (SelectedProject is null || !Projects.Contains(SelectedProject))
                     SelectedProject = group?.Projects.FirstOrDefault() ?? Projects.First();
 
                 var groupName = group?.Name ?? GetRootDisplayName(folderPath);
@@ -1001,15 +1012,17 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
             ct,
             includeLatestVersions: includeLatestVersions,
             registrySourceOptions: CreateRegistrySourceOptions(),
-            retryUnresolvedLatestVersions: retryUnresolvedLatestVersions);
+            retryUnresolvedLatestVersions: retryUnresolvedLatestVersions,
+            includeProject: p => !_settings.ExcludedProjects.TryGetValue(root, out var excluded) ||
+                !excluded.Contains(Path.GetRelativePath(root, p.Path), OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal));
 
         foreach (var proj in projects)
         {
-            if (proj.Packages != null && proj.Packages.Count > 0)
+            if (proj.Ecosystem == Ecosystem.DotNet || proj.Packages.Count > 0)
                 group.Projects.Add(proj);
         }
 
-        return group.Projects.Any() ? group : null;
+        return group.Projects.Any() || _settings.ExcludedProjects.ContainsKey(root) ? group : null;
     }
 
     private static string GetRootDisplayName(string root)
@@ -1023,41 +1036,36 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 
     public Task RemoveSelectedProjectAsync()
     {
-        if (SelectedProject is null)
-            return Task.CompletedTask;
-
-        var toRemove = SelectedProject;
-
-        // Find the group containing this project
-        var group = ProjectGroups.FirstOrDefault(g => g.Projects.Contains(toRemove));
-        if (group != null)
+        if (!CanRemoveSelection) return Task.CompletedTask;
+        if (SelectedTreeItem is ProjectGroup group && ProjectGroups.Contains(group))
         {
-            // Remove project from that group
-            group.Projects.Remove(toRemove);
-
-            // If the group is now empty, remove the group and its root
-            if (!group.Projects.Any())
-            {
-                ProjectGroups.Remove(group);
-
-                // Remove that root from settings
-                _settings.RecentRoots.Remove(group.RootPath);
-            }
+            ProjectGroups.Remove(group);
+            _settings.RecentRoots.Remove(group.RootPath);
+            _settings.ExcludedProjects.Remove(group.RootPath);
+            StatusMessage = $"Stopped tracking {group.Name}.";
         }
-
-        // Rebuild flat list from groups
+        else if (SelectedTreeItem is ProjectInfo child &&
+            ProjectGroups.FirstOrDefault(g => g.Projects.Contains(child)) is { } parent)
+        {
+            if (!_settings.ExcludedProjects.TryGetValue(parent.RootPath, out var excluded))
+                _settings.ExcludedProjects[parent.RootPath] = excluded = new();
+            excluded.Add(Path.GetRelativePath(parent.RootPath, child.Path));
+            parent.Projects.Remove(child);
+            StatusMessage = $"Stopped tracking {child.Name}.";
+        }
+        else return Task.CompletedTask;
         RebuildFlatProjects();
-
+        SelectedTreeItem = null;
         SaveSettings();
-
-        // Select another project if any
-        SelectedProject = Projects.FirstOrDefault();
-        StatusMessage =
-            $"Removed '{toRemove.Name}'. Now tracking {_settings.RecentRoots.Count} root(s), {Projects.Count} project(s).";
-
-        OnPropertyChanged(nameof(FilteredPackages));
-
         return Task.CompletedTask;
+    }
+
+    public async Task RestoreSubprojectsAsync()
+    {
+        if (IsScanning || SelectedTreeItem is not ProjectGroup group || !_settings.ExcludedProjects.Remove(group.RootPath)) return;
+        SaveSettings();
+        OnPropertyChanged(nameof(CanRestoreSubprojects));
+        await RescanSavedRootsAsync();
     }
 
 

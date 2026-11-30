@@ -12,6 +12,11 @@ public sealed partial class GitHubActionsEcosystemHandler : IEcosystemHandler
     private static readonly TimeSpan LatestTagCacheDuration = TimeSpan.FromHours(12);
 
     private static readonly HttpClient _http = CreateHttpClient();
+    private readonly HttpClient _tagClient;
+    private readonly Dictionary<string, (DateTimeOffset Checked, List<ActionTag>? Tags)> _pinCache = new(StringComparer.OrdinalIgnoreCase);
+    public GitHubActionsEcosystemHandler() : this(_http) { }
+    internal GitHubActionsEcosystemHandler(HttpClient client) => _tagClient = client;
+    private sealed record ActionTag(string Name, Version Version, int Precision, string Sha);
     private static readonly object _latestTagCacheLock = new();
     private static readonly Dictionary<string, LatestTagCacheEntry> _latestTagCache = new(StringComparer.OrdinalIgnoreCase);
 
@@ -95,6 +100,20 @@ public sealed partial class GitHubActionsEcosystemHandler : IEcosystemHandler
             if (repoKey is null)
                 continue;
 
+            if (FullGitShaRegex().IsMatch(actionRef.DeclaredVersion))
+            {
+                var tags = await ReadPinnedTagsAsync(repoKey, gitHubApiBaseUrl, ct);
+                var latest = tags?.FirstOrDefault();
+                var installed = tags?.FirstOrDefault(tag => tag.Sha.Equals(actionRef.DeclaredVersion, StringComparison.OrdinalIgnoreCase));
+                actionRef.InstalledVersion = installed is null ? "SHA pinned (tag unresolved)" : $"SHA pinned ({installed.Name})";
+                actionRef.LatestVersion = latest?.Name;
+                actionRef.LatestCommitSha = latest?.Sha;
+                actionRef.UpdateType = installed is null || latest is null ? VersionUpdateType.Unknown
+                    : installed.Sha.Equals(latest.Sha, StringComparison.OrdinalIgnoreCase) ? VersionUpdateType.None
+                    : installed.Precision == 3 && installed.Version < latest.Version ? VersionUpdateClassifier.GetUpdateType(installed.Version, latest.Version)
+                    : VersionUpdateType.Unknown;
+                continue;
+            }
             if (!cache.TryGetValue(repoKey, out var latestTag))
             {
                 latestTag = await GetLatestRepositoryTagAsync(
@@ -113,6 +132,52 @@ public sealed partial class GitHubActionsEcosystemHandler : IEcosystemHandler
             if (actionRef.UpdateType == VersionUpdateType.None)
                 actionRef.LatestVersion = actionRef.DeclaredVersion;
         }
+    }
+
+    private async Task<List<ActionTag>?> ReadPinnedTagsAsync(string repo, string? source, CancellationToken ct)
+    {
+        var key = CreateLatestRepositoryTagCacheKey(repo, source);
+        lock (_pinCache)
+            if (_pinCache.TryGetValue(key, out var hit) && DateTimeOffset.UtcNow - hit.Checked <
+                (hit.Tags is null ? TimeSpan.FromMinutes(10) : LatestTagCacheDuration))
+                return hit.Tags;
+
+        var tags = new List<ActionTag>();
+        List<ActionTag>? complete = null;
+        var path = string.Join("/", repo.Split('/').Select(Uri.EscapeDataString));
+        for (int page = 1; page <= 10; page++)
+        {
+            try
+            {
+                using var response = await _tagClient.GetAsync($"{NormalizeGitHubApiBaseUrl(source)}repos/{path}/tags?per_page=100&page={page}", ct);
+                if (!response.IsSuccessStatusCode) break;
+                await using var stream = await response.Content.ReadAsStreamAsync(ct);
+                using var json = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
+                var values = json.RootElement;
+                if (values.ValueKind != JsonValueKind.Array) break;
+                foreach (var element in values.EnumerateArray())
+                {
+                    if (!element.TryGetProperty("name", out var name) || name.ValueKind != JsonValueKind.String ||
+                        !TryParseVersionTag(name.GetString()!, out var version, out var precision) ||
+                        !element.TryGetProperty("commit", out var commit) || !commit.TryGetProperty("sha", out var sha) ||
+                        sha.ValueKind != JsonValueKind.String || !FullGitShaRegex().IsMatch(sha.GetString()!)) continue;
+                    tags.Add(new(name.GetString()!, version, precision, sha.GetString()!));
+                }
+                if (values.GetArrayLength() < 100 ||
+                    !response.Headers.TryGetValues("Link", out var links) || !links.Any(l => l.Contains("rel=\"next\"", StringComparison.Ordinal)))
+                {
+                    complete = tags.OrderByDescending(t => t.Version).ThenByDescending(t => t.Precision)
+                        .ThenBy(t => t.Name, StringComparer.Ordinal).ToList();
+                    break;
+                }
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested && ex is HttpRequestException or IOException or JsonException or InvalidOperationException or OperationCanceledException)
+            {
+                break;
+            }
+        }
+        lock (_pinCache) _pinCache[key] = (DateTimeOffset.UtcNow, complete);
+        return complete;
     }
 
     private static IEnumerable<string> EnumerateWorkflowFiles(string rootPath)
