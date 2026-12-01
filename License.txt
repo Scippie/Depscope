@@ -1,4 +1,4 @@
-DepScope Non-Commercial License v1.0
+ManifestFinch Non-Commercial License v1.0
 ====================================
 
 Copyright (c) 2026 Scippie
@@ -7,7 +7,7 @@ Copyright (c) 2026 Scippie
 --------------
 
 "Software" means the source code, binary executables, and related files
-for the project known as "DepScope".
+for the project known as "ManifestFinch" (formerly "DepScope").
 
 "You" (or "Your") means an individual or legal entity using the Software.
 
@@ -44,7 +44,7 @@ prior written permission from the Author.
 4. No Trademark Rights
 ----------------------
 
-This License does not grant permission to use the name "DepScope" or the
+This License does not grant permission to use the names "ManifestFinch" and "DepScope" or the
 name of the Author in advertising or otherwise to promote any fork,
 distribution, or derivative work without explicit written permission.
 

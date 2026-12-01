@@ -20,10 +20,10 @@ jobs:
           dotnet-version: "10.0.x"
 
       - name: Restore
-        run: dotnet restore DepScope.sln
+        run: dotnet restore ManifestFinch.sln
 
       - name: Build
-        run: dotnet build DepScope.sln --configuration Release --no-restore
+        run: dotnet build ManifestFinch.sln --configuration Release --no-restore
 
       - name: Test
-        run: dotnet test --solution DepScope.sln --configuration Release --no-build --minimum-expected-tests 1 --output Detailed --no-progress
+        run: dotnet test --solution ManifestFinch.sln --configuration Release --no-build --minimum-expected-tests 1 --output Detailed --no-progress

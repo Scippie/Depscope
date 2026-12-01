@@ -1,6 +1,6 @@
 ---
 name: Bug report
-about: Something in DepScope is not working as expected
+about: Something in ManifestFinch is not working as expected
 labels: bug
 ---
 
@@ -11,7 +11,7 @@ labels: bug
 ## Environment
 
 - OS: <!-- Windows / macOS / Linux + version -->
-- DepScope version: <!-- e.g. 0.9.4 -->
+- ManifestFinch version: <!-- e.g. 0.9.4 -->
 - How you installed: <!-- Release zip, built from source, etc. -->
 
 ## Steps to reproduce

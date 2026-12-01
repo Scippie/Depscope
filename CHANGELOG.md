@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+- Rename DepScope to ManifestFinch and adopt the finch icon. The first renamed release requires a manual installation and imports existing settings on first launch.
+- Show repository-wide dependency results with each row's source project. Keep unreadable .NET project files visible with scan diagnostics.
+- Confirm watchlist removals with the name of the repository or subproject.
+- Show current and latest versions and report SHA pinning separately from update status.
+- Copy an advisory summary with project context and an explicit fixed version when available, or open the source directly.
+- Refresh the desktop layout with translucent panels, Inter typography, and light and dark palettes. Switch appearance from the toolbar.
+- Drag watched folders and subprojects to reorder them, or use Alt+Up and Alt+Down. The app remembers your order across rescans and restarts.
+
 ## [1.0.4] - 2026-11-30
 
 - Show versionless NuGet references in mixed repositories and resolve simple centrally managed versions.
@@ -255,4 +265,4 @@ First public release of **DepScope**.
 
 ---
 
-[0.9.4]: https://github.com/Scippie/DepScope/releases/tag/v0.9.4
+[0.9.4]: https://github.com/Scippie/manifestfinch/releases/tag/v0.9.4

@@ -1,4 +1,4 @@
-name: Build DepScope Release
+name: Build ManifestFinch Release
 
 on:
   push:
@@ -22,13 +22,13 @@ jobs:
           dotnet-version: "10.0.x"
 
       - name: Restore
-        run: dotnet restore DepScope.sln
+        run: dotnet restore ManifestFinch.sln
 
       - name: Build
-        run: dotnet build DepScope.sln --configuration Release --no-restore
+        run: dotnet build ManifestFinch.sln --configuration Release --no-restore
 
       - name: Test
-        run: dotnet test --solution DepScope.sln --configuration Release --no-build --minimum-expected-tests 1 --output Detailed --no-progress
+        run: dotnet test --solution ManifestFinch.sln --configuration Release --no-build --minimum-expected-tests 1 --output Detailed --no-progress
 
   build:
     needs: validate
@@ -49,7 +49,7 @@ jobs:
 
       - name: Publish ${{ matrix.rid }}
         run: |
-          dotnet publish DepScope.Desktop/DepScope.Desktop.csproj \
+          dotnet publish ManifestFinch.Desktop/ManifestFinch.Desktop.csproj \
             -c Release \
             -r ${{ matrix.rid }} \
             --self-contained true \
@@ -60,17 +60,17 @@ jobs:
       - name: Archive ${{ matrix.rid }}
         run: |
           cd publish
-          zip -r ../DepScope-${{ matrix.rid }}.zip ${{ matrix.rid }}
+          zip -r ../ManifestFinch-${{ matrix.rid }}.zip ${{ matrix.rid }}
           cd ..
-          sha256sum DepScope-${{ matrix.rid }}.zip > DepScope-${{ matrix.rid }}.zip.sha256
+          sha256sum ManifestFinch-${{ matrix.rid }}.zip > ManifestFinch-${{ matrix.rid }}.zip.sha256
 
       - name: Upload artifact ${{ matrix.rid }}
         uses: actions/upload-artifact@v7
         with:
-          name: DepScope-${{ matrix.rid }}
+          name: ManifestFinch-${{ matrix.rid }}
           path: |
-            DepScope-${{ matrix.rid }}.zip
-            DepScope-${{ matrix.rid }}.zip.sha256
+            ManifestFinch-${{ matrix.rid }}.zip
+            ManifestFinch-${{ matrix.rid }}.zip.sha256
 
   release:
     needs: build
@@ -94,7 +94,7 @@ jobs:
           NOTES_FILE="release-notes.md"
 
           {
-            echo "## DepScope ${GITHUB_REF_NAME}"
+            echo "## ManifestFinch ${GITHUB_REF_NAME}"
             echo
             awk -v version="$VERSION" '
               $0 ~ "^## \\[" version "\\]" { found = 1; next }
@@ -105,7 +105,7 @@ jobs:
 
           if [ "$(wc -l < "$NOTES_FILE")" -le 2 ]; then
             {
-              echo "## DepScope ${GITHUB_REF_NAME}"
+              echo "## ManifestFinch ${GITHUB_REF_NAME}"
               echo
               echo "No matching CHANGELOG.md section was found for ${GITHUB_REF_NAME}."
             } > "$NOTES_FILE"
@@ -117,7 +117,7 @@ jobs:
           tag_name: ${{ github.ref_name }}
           body_path: release-notes.md
           files: |
-            artifacts/**/DepScope-*.zip
-            artifacts/**/DepScope-*.zip.sha256
+            artifacts/**/ManifestFinch-*.zip
+            artifacts/**/ManifestFinch-*.zip.sha256
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

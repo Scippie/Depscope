@@ -1,6 +1,6 @@
-﻿# Contributing to DepScope
+﻿# Contributing to ManifestFinch
 
-Thanks for considering contributing to DepScope!  
+Thanks for considering contributing to ManifestFinch!
 This document is intentionally short – the goal is to make it easy to get started.
 
 ---
@@ -23,7 +23,7 @@ When reporting a bug, please include:
 
 - **Environment**
   - OS (Windows / macOS / Linux + version)
-  - DepScope version (e.g. `0.9.4`)
+  - ManifestFinch version (e.g. `0.9.4`)
 - **What you did**
   - Steps to reproduce (ideally with a public repo or a minimal sample).
 - **What happened**
@@ -46,8 +46,8 @@ Guidelines:
   - macOS
   - Linux
 - Run the automated test suite before committing or opening a PR:
-  - `dotnet test --solution DepScope.sln`
-- For scanner changes, also run DepScope against at least one real local repository.
+  - `dotnet test --solution ManifestFinch.sln`
+- For scanner changes, also run ManifestFinch against at least one real local repository.
 - Do not include secrets, credentials, tokens, certificates, private registry URLs with credentials, or private project data in issues, commits, screenshots, or logs.
 - Follow existing code style:
   - C# 14 / .NET 10
@@ -67,11 +67,11 @@ Maintainer review notes:
 
 ## Project structure (quick overview)
 
-- `DepScope.Core`
+- `ManifestFinch.Core`
   - Ecosystem handlers (`DotNetEcosystemHandler`, `NpmEcosystemHandler`, …)
   - Models (`ProjectInfo`, `PackageRef`, `VersionUpdateType`, …)
   - `InspectionService`
-- `DepScope.Desktop`
+- `ManifestFinch.Desktop`
   - Avalonia UI (`MainWindow`, view models, settings)
   - Tray integration, notifications, update checks
 
@@ -86,5 +86,5 @@ If you add a new ecosystem:
 ## Code of conduct
 
 Please be respectful and constructive in issues and PRs.  
-The goal of DepScope is to help developers keep dependencies healthy; let’s keep the collaboration healthy too 
+The goal of ManifestFinch is to help developers keep dependencies healthy. Let’s keep the collaboration healthy too.
 
