@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## [1.1.0] - Unreleased
+## [1.1.0] - 2026-12-01
 
 - Add repository baselines for dependency and advisory changes, with coverage notes for unverified comparisons.
 - Evaluate a shared repository policy for new advisories and full GitHub Actions SHA pins. Support exceptions with a reason and UTC expiry date.
@@ -268,5 +268,3 @@ First public release of **DepScope**.
   - No native OS notification center integration yet (Windows/macOS/Linux).
 
 ---
-
-[0.9.4]: https://github.com/Scippie/manifestfinch/releases/tag/v0.9.4

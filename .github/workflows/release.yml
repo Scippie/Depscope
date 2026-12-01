@@ -114,6 +114,7 @@ jobs:
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v3
         with:
+          name: ManifestFinch ${{ github.ref_name }}
           tag_name: ${{ github.ref_name }}
           body_path: release-notes.md
           files: |
