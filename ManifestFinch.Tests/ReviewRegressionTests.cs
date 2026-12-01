@@ -81,6 +81,60 @@ public sealed class ReviewRegressionTests
     }
 
     [Fact]
+    public async Task InterruptedPinLookupKeepsTheTagAlreadyVerifiedBySha()
+    {
+        var pin = new string('a', 40);
+        var requests = 0;
+        using var client = new HttpClient(new Handler(_ =>
+        {
+            if (++requests == 2)
+                return new(HttpStatusCode.TooManyRequests);
+
+            var response = Json(Enumerable.Range(0, 100).Select(i => new
+            {
+                name = i == 0 ? "v1.2.3" : $"preview-{i}",
+                commit = new { sha = pin }
+            }));
+            response.Headers.Add("Link", "<https://mirror.example/next>; rel=\"next\"");
+            return response;
+        }));
+        var action = new PackageRef { Ecosystem = Ecosystem.GitHubActions, PackageName = "owner/action", DeclaredVersion = pin, IsShaPinned = true };
+        var project = new ProjectInfo { Ecosystem = Ecosystem.GitHubActions, Packages = { action } };
+        var handler = new GitHubActionsEcosystemHandler(client);
+
+        await handler.EnrichWithLatestVersionsAsync([project], "https://mirror.example/", TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, requests);
+        Assert.Equal("v1.2.3", action.ResolvedActionTag);
+        Assert.Null(action.LatestVersion);
+        Assert.Equal(VersionUpdateType.Unknown, action.UpdateType);
+    }
+
+    [Theory]
+    [InlineData("v1", "v2.1.0", VersionUpdateType.Major)]
+    [InlineData("v1.2", "v1.3.0", VersionUpdateType.Minor)]
+    [InlineData("v1", "v1.3.0", VersionUpdateType.Unknown)]
+    [InlineData("v1.2", "v1.2.3", VersionUpdateType.Unknown)]
+    public async Task PinnedActionUpdateUsesOnlyVerifiedVersionComponents(string currentTag, string latestTag, VersionUpdateType expected)
+    {
+        var pin = new string('a', 40);
+        using var client = new HttpClient(new Handler(_ => Json(new[]
+        {
+            new { name = currentTag, commit = new { sha = pin } },
+            new { name = latestTag, commit = new { sha = new string('b', 40) } }
+        })));
+        var action = new PackageRef { Ecosystem = Ecosystem.GitHubActions, PackageName = "owner/action", DeclaredVersion = pin, IsShaPinned = true };
+        var project = new ProjectInfo { Ecosystem = Ecosystem.GitHubActions, Packages = { action } };
+
+        await new GitHubActionsEcosystemHandler(client)
+            .EnrichWithLatestVersionsAsync([project], "https://mirror.example/", TestContext.Current.CancellationToken);
+
+        Assert.Equal(currentTag, action.ResolvedActionTag);
+        Assert.Equal(latestTag, action.LatestVersion);
+        Assert.Equal(expected, action.UpdateType);
+    }
+
+    [Fact]
     public async Task RateLimitedPinLookupPreservesTheShaWithoutGuessingAVersion()
     {
         var requests = 0;
