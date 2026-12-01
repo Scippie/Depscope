@@ -45,6 +45,15 @@ public sealed partial class GitHubActionsEcosystemHandler : IEcosystemHandler
                 ex is IOException ||
                 ex is UnauthorizedAccessException)
             {
+                projects.Add(new ProjectInfo
+                {
+                    Name = Path.GetFileNameWithoutExtension(workflowPath),
+                    Path = workflowPath,
+                    Ecosystem = Ecosystem.GitHubActions,
+                    ScanIssue = ex is UnauthorizedAccessException
+                        ? "Access denied when reading the workflow."
+                        : "An I/O error prevented the workflow from being read."
+                });
                 continue;
             }
 

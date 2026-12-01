@@ -35,13 +35,14 @@ public sealed class InspectionService
         bool includeLatestVersions = true,
         RegistrySourceOptions? registrySourceOptions = null,
         bool retryUnresolvedLatestVersions = false,
-        Func<ProjectInfo, bool>? includeProject = null)
+        Func<ProjectInfo, bool>? includeProject = null,
+        Action<string>? reportDiscoveryIssue = null)
     {
         var allProjects = new List<ProjectInfo>();
         var scannedProjectsByHandler = new List<(IEcosystemHandler Handler, IReadOnlyList<ProjectInfo> Projects)>();
         var sources = registrySourceOptions ?? _registrySourceOptions;
 
-        using var fileIndex = DirectoryHelpers.UseFileIndex(rootPath);
+        using var fileIndex = DirectoryHelpers.UseFileIndex(rootPath, reportDiscoveryIssue);
 
         foreach (var handler in _handlers)
         {

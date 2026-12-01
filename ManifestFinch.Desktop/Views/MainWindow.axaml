@@ -197,6 +197,11 @@ x:CompileBindings="True">
 						IsEnabled="{Binding CanExportReport}"
 						Margin="4,0,0,0" />
 
+				<Button Content="Team review"
+						Click="OnTeamReviewClick"
+						IsEnabled="{Binding CanReviewRepository}"
+						Margin="4,0,0,0" />
+
 			</StackPanel>
 		</DockPanel>
 		</Border>

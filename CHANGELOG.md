@@ -2,8 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
-## [Unreleased]
+## [1.1.0] - Unreleased
 
+- Add repository baselines for dependency and advisory changes, with coverage notes for unverified comparisons.
+- Evaluate a shared repository policy for new advisories and full GitHub Actions SHA pins. Support exceptions with a reason and UTC expiry date.
+- Export repository review reports as HTML and versioned JSON.
 - Rename DepScope to ManifestFinch and adopt the finch icon. The first renamed release requires a manual installation and imports existing settings on first launch.
 - Show repository-wide dependency results with each row's source project. Keep unreadable .NET project files visible with scan diagnostics.
 - Confirm watchlist removals with the name of the repository or subproject.

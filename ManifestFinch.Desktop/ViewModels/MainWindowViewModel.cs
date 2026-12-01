@@ -4,6 +4,7 @@ using Avalonia.Interactivity;
 using ManifestFinch.Core;
 using ManifestFinch.Core.Ecosystems;
 using ManifestFinch.Core.Models;
+using ManifestFinch.Core.Review;
 using ManifestFinch.Desktop.Settings;
 using System;
 using System.Collections.Generic;
@@ -58,6 +59,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
             {
                 _isScanning = value;
                 OnPropertyChanged(nameof(CanRemoveSelection));
+                OnPropertyChanged(nameof(CanReviewRepository));
                 OnPropertyChanged();
             }
         }
@@ -241,6 +243,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
                 OnPropertyChanged(nameof(RemoveLabel));
                 OnPropertyChanged(nameof(CanRemoveSelection));
                 OnPropertyChanged(nameof(CanRestoreSubprojects));
+                OnPropertyChanged(nameof(CanReviewRepository));
             }
         }
     }
@@ -250,6 +253,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         ? $"Stop tracking {child.Name}" : "Remove repository from watchlist";
     public bool CanRemoveSelection => !IsScanning && SelectedTreeItem is ProjectGroup or ProjectInfo;
     public bool CanRestoreSubprojects => SelectedTreeItem is ProjectGroup g && _settings.ExcludedProjects.ContainsKey(g.RootPath);
+    public bool CanReviewRepository => !IsScanning && SelectedTreeItem is ProjectGroup or ProjectInfo;
 
     private IEnumerable<PackageRow> PackageRows => SelectedTreeItem switch
     {
@@ -966,6 +970,28 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         StatusMessage = $"Exported HTML report to {Path.GetFileName(filePath)}.";
     }
 
+    internal (string Root, RepositorySnapshot Snapshot, RepositoryReviewService Service)? CaptureSelectedRepositoryReview()
+    {
+        if (!CanReviewRepository)
+            return null;
+
+        var group = SelectedTreeItem is ProjectInfo child ? FindParent(child) : SelectedTreeItem as ProjectGroup;
+        if (group is null || !ProjectGroups.Contains(group))
+            return null;
+
+        var gaps = group.DiscoveryIssues.Select(path => $"Could not enumerate {path}.");
+        if (_settings.ExcludedProjects.TryGetValue(group.RootPath, out var excluded))
+            gaps = gaps.Concat(excluded.Select(path =>
+            {
+                var normalized = path.Replace(Path.DirectorySeparatorChar, '/');
+                return RepositoryPolicy.IsRepositoryPath(normalized)
+                    ? $"Excluded from the watchlist: {normalized}." : "A locally excluded path is outside the review scope.";
+            }));
+
+        var snapshot = RepositorySnapshot.Capture(group.Name, group.RootPath, group.ScannedAtUtc, group.Projects, gaps);
+        return (group.RootPath, snapshot, new RepositoryReviewService(_settingsPath));
+    }
+
     public void SuppressSelectedPackageUpdate()
     {
         if (SelectedPackageProject is not { } project ||
@@ -1056,6 +1082,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 
         var group = new ProjectGroup(GetRootDisplayName(root), root);
 
+        var discoveryIssues = new HashSet<string>(StringComparer.Ordinal);
         var projects = await _inspectionService.InspectRootAsync(
             root,
             ct,
@@ -1063,7 +1090,11 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
             registrySourceOptions: CreateRegistrySourceOptions(),
             retryUnresolvedLatestVersions: retryUnresolvedLatestVersions,
             includeProject: p => !_settings.ExcludedProjects.TryGetValue(root, out var excluded) ||
-                !excluded.Contains(Path.GetRelativePath(root, p.Path), OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal));
+                !excluded.Contains(Path.GetRelativePath(root, p.Path), OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal),
+            reportDiscoveryIssue: path => discoveryIssues.Add(path.Replace(Path.DirectorySeparatorChar, '/')));
+
+        group.ScannedAtUtc = DateTimeOffset.UtcNow;
+        group.DiscoveryIssues = discoveryIssues.ToArray();
 
         var ranks = new Dictionary<string, int>(PathComparer);
         if (_settings.SubprojectOrder.TryGetValue(root, out var savedOrder) && savedOrder is not null)
@@ -1078,7 +1109,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         foreach (var project in visibleProjects)
             group.Projects.Add(project);
 
-        return group.Projects.Any() || _settings.ExcludedProjects.ContainsKey(root) ? group : null;
+        return group.Projects.Any() || group.DiscoveryIssues.Length > 0 || _settings.ExcludedProjects.ContainsKey(root) ? group : null;
     }
 
     private static string GetRootDisplayName(string root)

@@ -187,6 +187,12 @@ public partial class MainWindow : Window
         }
     }
 
+    private async void OnTeamReviewClick(object? sender, RoutedEventArgs e)
+    {
+        if (_vm.CaptureSelectedRepositoryReview() is { } review)
+            await new RepositoryReviewWindow(review.Root, review.Snapshot, review.Service).ShowDialog(this);
+    }
+
     private void PackagesGrid_DoubleTapped(object? sender, TappedEventArgs e)
     {
         if (e.Source is not Control control)

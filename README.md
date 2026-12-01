@@ -9,7 +9,7 @@ ManifestFinch is local-first: project files are read from your machine, source c
 
 This project started as a personal tool to help me keep my own projects up to date and easier to review. I developed it for my own workflow, with OpenAI assistance used for parts of the implementation, review, and documentation process. I am publishing it because it may also help other developers monitor dependencies, spot outdated packages, and keep projects safer.
 
-![Version](https://img.shields.io/badge/version-1.0.4-blue)
+![Version](https://img.shields.io/badge/version-1.1.0-blue)
 ![.NET](https://img.shields.io/badge/.NET-10.0-5C2D91?logo=dotnet)
 ![Platform](https://img.shields.io/badge/platform-Windows-blue)
 ![Platform](https://img.shields.io/badge/Linux-FCC624?style=flat&logo=linux&logoColor=black)
@@ -20,10 +20,6 @@ This project started as a personal tool to help me keep my own projects up to da
 [![CI](https://github.com/Scippie/manifestfinch/actions/workflows/ci.yml/badge.svg)](https://github.com/Scippie/manifestfinch/actions/workflows/ci.yml)
 [![Release](https://github.com/Scippie/manifestfinch/actions/workflows/release.yml/badge.svg)](https://github.com/Scippie/manifestfinch/actions/workflows/release.yml)
 [![Latest release](https://img.shields.io/github/v/release/Scippie/manifestfinch)](https://github.com/Scippie/manifestfinch/releases)
-
-## Interface
-
-Open [ManifestFinch-preview.html](./ManifestFinch-preview.html) locally to try the interactive design preview with sample data.
 
 ## Features
 
@@ -75,6 +71,7 @@ Open [ManifestFinch-preview.html](./ManifestFinch-preview.html) locally to try t
 - **Report export**
   - Export current scan results to an HTML report.
   - The report includes project/package rows, declared/installed/latest versions, update status, vulnerability status, and advisory details.
+  - **Team review** adds repository baselines, shared policy findings, coverage notes, and HTML and JSON exports.
 
 - **Updates**
   - Manual GitHub release check from Settings.
@@ -137,6 +134,33 @@ Typical workflows:
 - Use the update-first advisor to prioritize critical/high vulnerabilities, then other vulnerable packages, normal updates, and unresolved checks.
 - Accept selected package update or advisory alerts when you intentionally defer or accept that risk for a project; accepted items remain visible and can be restored.
 - Export an HTML report when you need to share or archive the current dependency and vulnerability status.
+
+## Team review
+
+Select a repository or one of its subprojects, then click **Team review**. The review covers the whole tracked repository. Click **Save baseline**, then rescan and reopen the review to see added, removed, and changed dependencies plus new and resolved advisories. Baselines are saved per repository in the local ManifestFinch application-data folder. Replacing a baseline requires confirmation.
+
+To share rules with a team, commit a file named `manifestfinch.policy.json` at the repository root. This example flags new high and critical advisories, requires full commit SHA pins for external GitHub Actions and reusable workflows, and records a temporary exception.
+
+```json
+{
+  "schemaVersion": 1,
+  "blockNewAdvisoriesAt": "high",
+  "requireFullActionShas": true,
+  "exceptions": [
+    {
+      "rule": "unpinnedAction",
+      "projectPath": ".github/workflows/ci.yml",
+      "subject": "actions/checkout",
+      "reason": "Approved while the workflow pin is reviewed",
+      "expiresOn": "2027-01-15"
+    }
+  ]
+}
+```
+
+Set `blockNewAdvisoriesAt` to `low`, `medium`, `high`, or `critical`. Omit it to evaluate only SHA pinning. For an advisory exception, use `newAdvisory` as the rule and the report's advisory ID as the subject. Exception paths match the reported project path exactly and use forward slashes. An exception is valid through its expiry date in UTC. Desktop **Accept** actions remain personal preferences and have no effect on the shared policy.
+
+The advisory rule needs a baseline and online advisory coverage. Missing checks, local exclusions, and scan errors can make a result **Incomplete**. When the data cannot establish that an advisory is new or resolved, the comparison marks it as unverified. The SHA pin rule can run offline against the workflow references found by the scanner. Open the full HTML or JSON export to see all findings and exceptions, including expired ones. Reports use repository-relative project paths and are saved where you choose.
 
 ## Settings
 

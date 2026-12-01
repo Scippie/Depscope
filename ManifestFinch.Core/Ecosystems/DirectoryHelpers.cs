@@ -32,13 +32,13 @@ internal static class DirectoryHelpers
         ".pytest_cache" 
     };
 
-    public static IDisposable UseFileIndex(string rootPath)
+    public static IDisposable UseFileIndex(string rootPath, Action<string>? reportDiscoveryIssue = null)
     {
         rootPath = Path.GetFullPath(rootPath);
         var previous = CurrentFileIndex.Value;
         CurrentFileIndex.Value = new FileIndexScope(
             rootPath,
-            EnumerateAllFilesSafe(rootPath).ToArray(),
+            EnumerateFilesSafe(rootPath, "*", rootPath, reportDiscoveryIssue).ToArray(),
             previous);
 
         return CurrentFileIndex.Value;
@@ -64,26 +64,22 @@ internal static class DirectoryHelpers
         return EnumerateFilesSafe(rootPath, searchPattern, rootPath);
     }
 
-    private static IEnumerable<string> EnumerateAllFilesSafe(string rootPath)
-    {
-        return EnumerateFilesSafe(rootPath, "*", rootPath);
-    }
-
     private static IEnumerable<string> EnumerateFilesSafe(
         string currentDir,
         string searchPattern,
-        string rootPath)
+        string rootPath,
+        Action<string>? reportDiscoveryIssue = null)
     {
         IEnumerable<string> files = Enumerable.Empty<string>();
 
         try
         {
-            var options = new EnumerationOptions { AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = true };
+            var options = new EnumerationOptions { AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = reportDiscoveryIssue is null };
             files = Directory.GetFiles(currentDir, searchPattern, options);
         }
-        catch
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            //ignore
+            reportDiscoveryIssue?.Invoke(Path.GetRelativePath(rootPath, currentDir));
         }
 
         foreach (var file in files)
@@ -93,12 +89,12 @@ internal static class DirectoryHelpers
 
         try
         {
-            var options = new EnumerationOptions { AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = true };
+            var options = new EnumerationOptions { AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = reportDiscoveryIssue is null };
             subdirs = Directory.GetDirectories(currentDir, "*", options);
         }
-        catch
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            //ignore
+            reportDiscoveryIssue?.Invoke(Path.GetRelativePath(rootPath, currentDir));
         }
 
         foreach (var dir in subdirs)
@@ -111,7 +107,7 @@ internal static class DirectoryHelpers
                 continue;
             }
 
-            foreach (var f in EnumerateFilesSafe(dir, searchPattern, rootPath))
+            foreach (var f in EnumerateFilesSafe(dir, searchPattern, rootPath, reportDiscoveryIssue))
                 yield return f;
         }
     }
